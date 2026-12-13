@@ -23,7 +23,7 @@ export function groundedMaterial(rows) {
     return [
         '早先的背景：', ...history.reverse().map(line),
         '最新动作：' + line(latest),
-        '请围绕 ' + latest.id + ' 写一句简短的条件式建议，推测人物下一秒的细微反应。请保留 ' + latest.id + ' 的人名或物品原词，不要复述或改变现状。',
+        '请围绕 ' + latest.id + ' 写一句简短的条件式建议，推测人物下一秒的细微反应。请保留 ' + latest.id + ' 中的物品或地点原词，没有时沿用人名。不要复述或改变现状。',
     ].join('\n');
 }
 
@@ -99,6 +99,11 @@ export function parseGroundedNotes(reply, rows) {
         parsed[only] = { text: parsed[only].text, evidence: parsed.evidence, confidence: parsed.confidence };
     }
     const sources = new Map(rows.map(row => [row.id, row]));
+    // Use only visible words from the public record. This metadata is local
+    // to validation and is never a source of additional prompt material.
+    const terms = row => (Array.isArray(row.terms) ? row.terms : [])
+        .filter(t => typeof t === 'string' && t.length >= 2 && row.text.includes(t)).map(fold);
+    const vocabulary = new Set(rows.flatMap(terms));
     const originals = new Set(rows.map(row => plain(row.text)));
     const notes = {}, support = {}, rejected = [];
     for (const key of sections) {
@@ -117,6 +122,14 @@ export function parseGroundedNotes(reply, rows) {
             const line = parseWritingNotes(JSON.stringify({ [key]: text }))[key];
             const cited = evidence.map(id => fold(sources.get(id).text));
             if (!supported(line, cited, originals)) throw Error();
+            const normalized = fold(line);
+            for (const id of evidence) {
+                const labels = terms(sources.get(id));
+                if (labels.length && !labels.some(label => normalized.includes(label))) throw Error();
+            }
+            for (const label of vocabulary) {
+                if (normalized.includes(label) && !cited.some(text => text.includes(label))) throw Error();
+            }
             originals.add(plain(line));
             notes[key] = line;
             support[key] = Object.freeze({

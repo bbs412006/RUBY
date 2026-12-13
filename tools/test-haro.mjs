@@ -82,3 +82,22 @@ test('a valid citation cannot authorize unrelated details, private knowledge or 
     assert.equal(rows[0].id, 'E1');
     assert.doesNotMatch(material, /月桂|648/);
 });
+
+test('same actor with a different object cannot borrow a shifted citation', () => {
+    const rows = [
+        { id:'E1', floor:648, kind:'fact', text:'顾澄举起星砂明信片。', terms:['星砂明信片'] },
+        { id:'E2', floor:643, kind:'fact', text:'顾澄举起栗木手杖。', terms:['栗木手杖'] },
+    ];
+    const note = (text, ...evidence) => ({ text, evidence, confidence:.91 });
+    const parse = input => parseGroundedNotes(JSON.stringify(input), rows);
+    const right = note('顾澄可以放低星砂明信片。','E1');
+    const wrong = note(right.text,'E2');
+    assert.throws(() => parse({ character:wrong }), /没有建议/);
+    assert.throws(() => parse({ character:note('顾澄可以再摸摸被删去的竹编提箱。','E1') }));
+    const both = '顾澄可以把星砂明信片放在栗木手杖旁边。';
+    assert.throws(() => parse({ plot:note(both,'E2') }));
+    assert.equal(parse({ plot:note(both,'E1','E2') }).notes.plot, both);
+    assert.deepEqual(parse({ character:right, plot:wrong }).rejected, ['plot']);
+    assert.equal(parse({ character:right }).support.character.sources[0], '#649 顾澄举起星砂明信片。');
+    assert.doesNotMatch(groundedMaterial(rows), /terms|648|643/);
+});

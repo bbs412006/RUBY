@@ -130,7 +130,7 @@ export function initEngine() {
     const onReplyReady = (messageId) => {
         const current = ctx();
         if (!current) return;
-        state.aiSnapshot = (current.chat || []).filter(reader.isAiReplyMsg);
+        syncReplySnapshot(current);
         emitState();
         scheduleTick();
         syncFormatMark(Number(messageId));
@@ -427,6 +427,14 @@ function handleMessagesDeleted(cc) {
     log(`deletion resync: ${deletedOrdinals.length} AI floor(s) removed (first at ordinal ${deletedOrdinals[0]}), triggered keys cleared from round ${fromRound} (${clearedKeys}), bookmarks: ${changed.length > 0 ? changed.join(', ') : 'unchanged'}`);
 }
 
+// Tavern Helper may remove rows without a native deletion event. Check
+// before replacing the old AI message identities or advancing bookmarks.
+function syncReplySnapshot(c) {
+    const replies = (c.chat || []).filter(reader.isAiReplyMsg);
+    if (state.aiSnapshot.some((m, i) => replies[i] !== m)) handleMessagesDeleted(c);
+    else state.aiSnapshot = replies;
+}
+
 function scheduleTick() {
     // Coalesce duplicate lifecycle events without postponing already queued work indefinitely.
     if (tickTimer !== null) return;
@@ -573,8 +581,8 @@ async function tick() {
     const c = ctx();
     if (!c) return;
 
+    syncReplySnapshot(c);
     const aiCount = reader.countAiReplies(c.chat);
-    state.aiSnapshot = (c.chat || []).filter(reader.isAiReplyMsg);
     if (aiCount <= state.baseline) return;
 
     const { data, layer } = config.resolveConfig();
@@ -1111,6 +1119,11 @@ async function runReview(writing, grounded = false) {
     const { data } = config.resolveConfig();
     const view = haroState(c);
     if (data.summaryProvider !== 'haro' || view.error) throw new Error(view.error || '请先启用哈啰接口');
+    if (view.api.prepareAnalysis) {
+        if (!await view.api.prepareAnalysis(view.chatId) || ctx()?.chatMetadata !== c.chatMetadata)
+            throw Error('聊天已改变，请重新分析');
+        if (state.running) throw Error('分析正在运行，请稍后重试');
+    }
     const ignoreLatest = !!config.getUi().ignoreLatestFloor;
     const customTags = data.customContentTags || [];
     const inc = reader.incrementalRead('haro:review', customTags, { ignoreLatest, reread: true });
@@ -1184,6 +1197,8 @@ export async function runPipeline(taskBatch) {
 
     try {
         if (haro?.error) throw new Error(haro.error);
+        if (haro?.api.prepareAnalysis && (!await haro.api.prepareAnalysis(haro.chatId) ||
+            ctx()?.chatMetadata !== metadataAtStart)) throw Error('聊天已改变，请重新分析');
         const charBook = await worldbook.getCharBookName();
         const chatBook = privateView ? '' : await worldbook.getChatBookName();
         if (!charBook) {

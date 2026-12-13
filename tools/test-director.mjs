@@ -418,3 +418,17 @@ test('Haro director receives only verified references up to the per-chat cutoff'
     assert.doesNotMatch(sent, /restricted|hidden|future/);
     assert.equal(h.metadata.extensions.RubyAnalyzer.lastReadFloor.director, 2);
 });
+
+test('silent middle and tail removal followed by append shifts read bookmarks once', async (t) => {
+    const h = await harness(t);
+    h.metadata.extensions.RubyAnalyzer.lastReadFloor = { director: 10, earlier: 2 };
+    h.chat.pop();
+    h.chat.splice(3, 1);
+    h.addReplies(2);
+    h.events.emit(h.types.MESSAGE_RECEIVED, 9, 'normal');
+    assert.equal(h.engine.getEngineState().aiCount, 10);
+    assert.equal(h.metadata.extensions.RubyAnalyzer.lastReadFloor.director, 8);
+    h.events.emit(h.types.CHARACTER_MESSAGE_RENDERED, 9, 'normal');
+    h.events.emit(h.types.MESSAGE_DELETED, 10);
+    assert.deepEqual(h.metadata.extensions.RubyAnalyzer.lastReadFloor, { director: 8, earlier: 2 });
+});

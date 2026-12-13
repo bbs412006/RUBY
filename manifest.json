@@ -7,7 +7,7 @@
     "css": "style.css",
     "generate_interceptor": "rubyAgentGenerationInterceptor",
     "author": "RUBY Project",
-    "version": "3.1.2-haro.4",
+    "version": "3.1.2-haro.5",
     "homePage": "https://github.com/bbs412006/RUBY",
     "auto_update": true
 }
