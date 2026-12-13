@@ -218,7 +218,7 @@ export function incrementalRead(taskKey, customTags = [], options = {}) {
     const endOrd = options.ignoreLatest ? totalOrd - 1 : totalOrd;
     if (endOrd <= 0) return { text: '', startFloor: 0, endFloor: 0, count: 0 };
 
-    const bookmark = getBookmark(taskKey);
+    const bookmark = options.reread ? 0 : getBookmark(taskKey);
     // 总结接口启用时取消20楼窗口限制：窗口内靠前楼层将被总结替代，实际token成本很小
     const startFloor = (options.noWindowLimit && bookmark > 0)
         ? bookmark + 1

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -26,7 +27,7 @@ getCardScript('sex-combat').render(root, {
     data: { cardScripts: { 'sex-combat': { characters: Array.from({ length: 40 }, (_, i) => ({ name: `角色${i}`, experience: i })) } } },
     save: noop,
 });
-const temp = mkdtempSync('C:/Users/ADMINI~1/AppData/Local/Temp/kilo/ruby-layout-');
+const temp = mkdtempSync(join(tmpdir(), 'ruby-layout-'));
 try {
     for (const [width, height] of [[1280, 800], [390, 844]]) {
         const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body><div id="ra_panel" style="display:flex">${markup}</div><pre id="layout-results"></pre><script>

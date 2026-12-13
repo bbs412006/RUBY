@@ -4,7 +4,8 @@ import { initCardWriter, startSession, endSession, getState as getCwState, compo
 import { ensureOrb } from './src/orb.js';
 import { ensureQrBar } from './src/qrbar.js';
 import { initSettingsDrawer, initTheme } from './src/settings.js';
-import { openPanel } from './src/panel.js';
+import { haroState } from './src/haro.js';
+import { openPanel, openHaroSettings, refreshHaroPanel } from './src/panel.js';
 import * as config from './src/config.js';
 import * as worldbook from './src/worldbook.js';
 import { initScriptRuntime } from './src/scripts/sex-combat-runtime.js';
@@ -436,6 +437,28 @@ function bootstrap() {
     ensureQrBar();
     initSettingsDrawer();
     initTheme();
+    window.__rubyHaro__ = {
+        version: 1, openSettings: openHaroSettings,
+        status() {
+            const view = haroState();
+            return { enabled: config.resolveConfig().data.summaryProvider === 'haro',
+                label: view.label, error: view.error, chatId: view.chatId };
+        },
+    };
+    const signal = () => window.dispatchEvent(new CustomEvent('ruby:haro-status'));
+    window.addEventListener('ruby:config-changed', signal);
+    window.addEventListener('ruby:haro-review', refreshHaroPanel);
+    let lastStatus;
+    window.addEventListener('haro:status', ({ detail }) => {
+        const key = JSON.stringify([detail?.chatId, detail?.enabled, detail?.analysisAccess,
+            detail?.busy, detail?.activeNpc, detail?.factCount]);
+        if (key === lastStatus) return;
+        lastStatus = key;
+        refreshHaroPanel();
+    });
+    const c = ctx();
+    c.eventSource?.on(c.eventTypes.CHAT_CHANGED, () => { refreshHaroPanel(); signal(); });
+    signal();
     log('RUBY Analyzer extension loaded (independent edition)');
 }
 

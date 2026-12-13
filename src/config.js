@@ -229,7 +229,7 @@ export function normalizeConfigData(raw) {
         ? data.customContentTags.filter((t) => typeof t === 'string' && t.trim())
         : [];
     // 总结接口：''=关闭；'littlewhitebox'=小白x；'shujuku'=龙血玄黄·数据库；'yuzuki'=柚月记忆表；'baibaibook'=柏宝书
-    result.summaryProvider = ['littlewhitebox', 'shujuku', 'yuzuki', 'baibaibook'].includes(data.summaryProvider) ? data.summaryProvider : '';
+    result.summaryProvider = ['littlewhitebox', 'shujuku', 'yuzuki', 'baibaibook', 'haro'].includes(data.summaryProvider) ? data.summaryProvider : '';
     // 全局字符上限开关：勾选（true）=无上限；未勾选默认 20 万
     result.unlimitedInputChars = data.unlimitedInputChars === true;
     // 柚月记忆表：剧情摘要时间线是否随记忆总结一并注入（默认开）
@@ -727,7 +727,7 @@ export function parseImportTemplate(raw) {
         customContentTags: Array.isArray(data.customContentTags)
             ? data.customContentTags.filter((t) => typeof t === 'string' && t.trim())
             : [],
-        summaryProvider: ['littlewhitebox', 'shujuku', 'yuzuki', 'baibaibook'].includes(data.summaryProvider) ? data.summaryProvider : '',
+        summaryProvider: ['littlewhitebox', 'shujuku', 'yuzuki', 'baibaibook', 'haro'].includes(data.summaryProvider) ? data.summaryProvider : '',
         unlimitedInputChars: data.unlimitedInputChars === true,
         formatMarks: normalizeFormatMarks(data.formatMarks),
         cardScripts: normalizeCardScripts(data.cardScripts),

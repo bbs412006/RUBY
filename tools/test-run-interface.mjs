@@ -36,6 +36,7 @@ const chatMetadata = {};
 // 假 AI 接缝：generateRaw（主通道）
 let fakeAiResult = '对user:\n  关系趋势: 更近了';
 let aiCalls = 0;
+let lastPrompt, onModel;
 
 const _VARS = {};
 const fakeCtx = () => ({
@@ -51,7 +52,7 @@ const fakeCtx = () => ({
     saveMetadataDebounced: async () => { },
     loadWorldInfo: async (name) => JSON.parse(JSON.stringify({ entries: BOOKS[name]?.entries || {} })),
     saveWorldInfo: async (name, data) => { BOOKS[name].entries = JSON.parse(JSON.stringify(data.entries)); },
-    generateRaw: async () => { aiCalls++; return fakeAiResult; },
+    generateRaw: async options => { aiCalls++; lastPrompt = JSON.stringify(options.prompt); onModel?.(); return fakeAiResult; },
     executeSlashCommandsWithOptions: async (cmd) => {
         // 模拟 ST 斜杠原语：管道 |、setvar/getvar、setentryfield、createentry、getchatbook/getcharbook
         const VARS = _VARS;
@@ -109,8 +110,8 @@ globalThis.window = { SillyTavern: { getContext: () => fakeCtx() }, toastr: {}, 
 globalThis.CustomEvent = class { constructor(t, o) { this.type = t; this.detail = o?.detail; } };
 globalThis.document = { createElement: () => ({ style: {}, classList: { toggle: () => { } }, addEventListener: () => { }, appendChild: () => { }, remove: () => { }, querySelector: () => null }), addEventListener: () => { }, removeEventListener: () => { }, body: { appendChild: () => { } }, getElementById: () => null };
 
-const engine = await import('file:///D:/game/SillyTavern/nova-creator-cli/nova-creator-cli/ruby-analyzer/src/engine.js');
-const configMod = await import('file:///D:/game/SillyTavern/nova-creator-cli/nova-creator-cli/ruby-analyzer/src/config.js');
+const engine = await import('../src/engine.js');
+const configMod = await import('../src/config.js');
 
 let fails = 0;
 const ok = (c, m) => { if (!c) { console.log('FAIL ' + m); fails++; } };
@@ -156,6 +157,50 @@ ok(r5.completed === 1 && r5.ok === true, '混合批量只跑命中的: ' + r5.su
 fakeAiResult = 'x'; // 长度<2 → 内容过短失败
 const r6 = await engine.forceRun('task', '沛霖内心');
 ok(r6.ok === false && r6.failed === 1 && r6.tasks[0].reason === '内容过短', '空结果失败: ' + JSON.stringify(r6.tasks[0]));
+
+// 6. Haro 参考、双语、角色隔离、请求期间滑动和缺失插件。
+const { selectPerspective, reviewText } = await import('../src/haro.js');
+const { strict: assert } = await import('node:assert');
+CARD_CONFIG.summaryProvider = 'haro';
+chat[1].mes = '<ta_source>one</ta_source><ta_zh>第一段<ta_inner>心声</ta_inner></ta_zh><ta_zh>第二段</ta_zh><ta_graph_delta>建图</ta_graph_delta><ta_record>秘密</ta_record>';
+let access = 'public';
+globalThis.__haroMemory__ = {
+    status: () => ({ enabled: true, activeNpc: '甲', analysisAccess: access, chatId: 'test-chat' }),
+    getAnalysisSnapshot: req => ({ ...req, version: 1, text: req.perspective === 'npc' ? '甲的转述' : '共同证据', blockedIndices: [] }),
+};
+fakeAiResult = '公开结果';
+const beforeReview = JSON.stringify(chatMetadata);
+const beforeReviewBooks = JSON.stringify(BOOKS);
+await engine.reviewHaroNow();
+assert.match(reviewText(), /公开结果/);
+assert.equal(JSON.stringify(chatMetadata), beforeReview);
+assert.equal(JSON.stringify(BOOKS), beforeReviewBooks);
+assert.equal(configMod.resolveConfig().data.summaryProvider, 'haro');
+assert.ok((await engine.forceRun('task', '1')).ok);
+for (const s of ['共同证据','第一段','第二段','开场']) assert.ok(lastPrompt.includes(s), s);
+assert.doesNotMatch(lastPrompt, /心声|建图|秘密|ta_source/);
+selectPerspective('npc');
+const before = aiCalls;
+assert.equal((await engine.forceRun('task', '1')).ok, false);
+assert.equal(aiCalls, before);
+access = 'npc';
+fakeAiResult = '私密意见';
+const booksBefore = JSON.stringify(BOOKS);
+assert.ok((await engine.forceRun('task', '1')).ok);
+assert.match(lastPrompt, /甲的转述/);
+assert.doesNotMatch(lastPrompt, /第一段|第二段|开场|心声|秘密|公开结果/);
+assert.match(reviewText(), /私密意见/);
+assert.equal(JSON.stringify(BOOKS), booksBefore);
+assert.ok(!JSON.stringify(chatMetadata).includes('私密意见'));
+selectPerspective('public');
+assert.equal(reviewText(), '');
+onModel = () => { chat[1].mes = '已经换页'; };
+assert.equal((await engine.forceRun('task','1')).ok, false);
+assert.equal(JSON.stringify(BOOKS), booksBefore);
+delete globalThis.__haroMemory__;
+const beforeMissing = aiCalls;
+assert.equal((await engine.forceRun('task','1')).ok, false);
+assert.equal(aiCalls, beforeMissing);
 
 console.log(fails === 0 ? '\n=== /ruby run 手动分析接口全部测试通过 ===' : `\n=== ${fails} 项失败 ===`);
 process.exit(fails ? 1 : 0);

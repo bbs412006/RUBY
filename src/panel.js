@@ -1,3 +1,4 @@
+import { haroState, reviewText, selectPerspective } from './haro.js';
 import { ctx, log, h } from './env.js';
 import * as config from './config.js';
 import * as scheduler from './scheduler.js';
@@ -185,6 +186,15 @@ export function openPanel(mode) {
     refreshAll({ refreshScripts: !mode && ui.mode === 'scripts' });
     if (mode === 'cardwriter') renderCardWriterTab();
     root.style.display = 'flex';
+}
+
+export function openHaroSettings() {
+    openPanel('player');
+    $(PANEL_ID)?.querySelector('[data-panel="player"] [data-sub="summary"]')?.click();
+}
+
+export function refreshHaroPanel() {
+    if ($('ra_summary_providers')) renderSummaryProviders(config.resolveConfig().data);
 }
 
 export function closePanel() {
@@ -549,20 +559,20 @@ function buildShellHtml() {
                         </div>
                         <div class="form-body">
                             <div class="tip" style="margin-top:0;margin-bottom:12px;">
-                                启用后，分析时<strong>已被总结工具总结过的楼层</strong>用其总结内容替代原文正文注入；总结边界之后的新楼层仍读取原文。周期位置、楼层计数、各任务的已读书签计算<strong>完全不受影响</strong>。
+                                哈啰使用独立的视角和参考规则。其他接口启用后，分析时<strong>已被总结工具总结过的楼层</strong>用其总结内容替代原文正文注入；总结边界之后的新楼层仍读取原文。周期位置、楼层计数、各任务的已读书签计算<strong>完全不受影响</strong>。
                             </div>
                             <div id="ra_summary_providers"></div>
                         </div>
                     </div>
                     <div class="form-section">
-                        <div class="form-header red">■ 工作原理</div>
+                        <div class="form-header red">■ 常规总结接口工作原理</div>
                         <div class="form-body">
                             <div class="status-box">
                                 ① 读取总结工具写入聊天元数据的结构化总结（只读，不修改总结数据）<br>
                                 ② 书签 → 总结边界之间的楼层 → 替换为总结文本（启用时读取窗口不再限制20楼）<br>
                                 ③ 总结边界 → 最新楼层 → 照常读取原文增量<br>
                                 ④ "总结+新正文"整体默认20万字符上限（本页"■ 总结接口"标题旁可勾选"♾️ 无字符上限"关闭）；参考条目与分析输出引用不受影响<br>
-                                ⑤ 总结工具未安装或本聊天无总结数据 → 自动回退纯原文模式（控制台提示）
+                                ⑤ 除哈啰外，总结工具未安装或本聊天无总结数据 → 自动回退纯原文模式（控制台提示）
                             </div>
                         </div>
                     </div>
@@ -2335,6 +2345,11 @@ function wireTagControls() {
 
 const SUMMARY_PROVIDERS = [
     {
+        id: 'haro',
+        name: '哈啰记忆图谱 × TRANS-AM',
+        description: '公开模式保留清洗后的增量正文，补充共同记忆。未标记的原文仍可能含有秘密。角色模式只读该角色的记忆，导演模式可读全局事实。',
+    },
+    {
         id: 'littlewhitebox',
         name: '小白x（LittleWhiteBox）剧情总结',
         description: '读取小白x故事总结模块写入聊天元数据的结构化总结（事件/人物/事实/剧情阶段），已总结楼层用总结替代原文。',
@@ -2422,6 +2437,27 @@ function renderSummaryProviders(data) {
             }
         }
         let extraHtml = '';
+        if (p.id === 'haro') {
+            const view = haroState();
+            const info = view.status;
+            statusHtml = `<div style="margin-top:8px;font-size:12px">${view.error
+                ? '⚠ ' + h(view.error) + '。接口不可用时暂停分析。'
+                : '已连接 · ' + h(info.factCount) + ' 条图谱事实 · 当前发言角色 ' + h(info.activeNpc || '未指定')}</div>`;
+            if (isOn) {
+                const review = reviewText();
+                extraHtml = `<label style="display:block;margin-top:10px;">当前聊天视角
+                    <select id="ra_haro_view" style="max-width:100%">
+                    <option value="public" ${view.mode === 'public' ? 'selected' : ''}>公开剧情＋共同记忆</option>
+                    <option value="npc" ${view.mode === 'npc' ? 'selected' : ''}>角色认知 · ${h(view.npc || info?.activeNpc || '请先锁定角色')}</option>
+                    <option value="director" ${view.mode === 'director' ? 'selected' : ''}>全知导演（含秘密）</option>
+                    </select></label>
+                    <p style="font-size:12px;line-height:1.6">角色和导演视角需要在哈啰授权。资料会发送给分析模型，私密结果仅在本页临时显示，不写入世界书。切换视角或重载会清空结果。</p>
+                    ${view.mode === 'npc' ? '<button class="btn blue" id="ra_haro_bind">重新绑定当前角色</button>' : ''}
+                    <button class="btn green" id="ra_haro_now" ${view.error ? 'disabled' : ''}>立即分析</button>
+                    <div style="font-size:12px;margin-top:6px">使用 RUBY 当前 API，无需配置任务。读取最近 20 楼以内的可见素材与记忆，结果仅临时显示。</div>
+                    ${review ? '<details open><summary>本次会话的分析结果</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto">' + h(review) + '</pre></details>' : ''}`;
+            }
+        }
         if (p.id === 'yuzuki' && isOn) {
             extraHtml = `<label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#666;margin-top:8px;cursor:pointer;">
                 <input type="checkbox" id="ra_yuzuki_plot" ${data.yuzukiIncludePlot !== false ? 'checked' : ''}>
@@ -2442,6 +2478,21 @@ function renderSummaryProviders(data) {
         </div>`;
     }).join('');
 
+    function changeView(mode) {
+        selectPerspective(mode);
+        renderSummaryProviders(data);
+        window.dispatchEvent(new CustomEvent('ruby:config-changed'));
+    }
+    if ($('ra_haro_now')) on($('ra_haro_now'), 'click', async event => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        button.textContent = '分析中…';
+        try { await engine.reviewHaroNow(); }
+        catch (error) { window.toastr?.error?.(h(error.message)); }
+        finally { refreshHaroPanel(); }
+    });
+    if ($('ra_haro_view')) on($('ra_haro_view'), 'change', e => changeView(e.target.value));
+    if ($('ra_haro_bind')) on($('ra_haro_bind'), 'click', () => changeView('npc'));
     const yuzukiPlotToggle = $('ra_yuzuki_plot');
     if (yuzukiPlotToggle) {
         on(yuzukiPlotToggle, 'change', (e) => {

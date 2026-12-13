@@ -394,3 +394,27 @@ test('counters keep advancing during a pending analysis and unread replies are p
     assert.equal(updates.at(-1).aiCount, 10004);
     assert.equal(h.engine.getEngineState().running, false);
 });
+
+test('Haro director receives only verified references up to the per-chat cutoff', async t => {
+    const h = await harness(t, { count: 3, ignoreLatest: true });
+    h.config.summaryProvider = 'haro';
+    h.chat[0].mes = '<ta_zh>first</ta_zh><ta_zh>second</ta_zh><ta_record>hidden</ta_record>';
+    h.chat[1].mes = 'restricted';
+    h.chat[2].mes = 'future';
+    const cutoffs = [];
+    globalThis.__haroMemory__ = {
+        status: () => ({ chatId: 'test-chat', enabled: true, analysisAccess: 'public' }),
+        getAnalysisSnapshot(request) {
+            cutoffs.push(request.toIndex);
+            return { ...request, version: 1, blockedIndices: [1], text: 'verified evidence' };
+        },
+    };
+    t.after(() => { delete globalThis.__haroMemory__; });
+    assert.equal((await h.engine.forceRun('director')).ok, true);
+    assert.ok(cutoffs.length && cutoffs.every(idx => idx === 1));
+    const sent = JSON.stringify(h.requests[0]);
+    assert.match(sent, /verified evidence/);
+    assert.match(sent, /first.*second/);
+    assert.doesNotMatch(sent, /restricted|hidden|future/);
+    assert.equal(h.metadata.extensions.RubyAnalyzer.lastReadFloor.director, 2);
+});
