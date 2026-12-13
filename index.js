@@ -1,5 +1,5 @@
 import { ctx, log, warn, st } from './src/env.js';
-import { initEngine, reinit, forceRun, getEngineState, syncFormatMark, onStateChange, writingStatus, analyzeForWriting } from './src/engine.js';
+import { initEngine, reinit, forceRun, getEngineState, syncFormatMark, onStateChange, writingStatus, analyzeForWriting, writingOutputs } from './src/engine.js';
 import { initCardWriter, startSession, endSession, getState as getCwState, composeFromChat } from './src/cardwriter.js';
 import { ensureOrb } from './src/orb.js';
 import { ensureQrBar } from './src/qrbar.js';
@@ -439,7 +439,7 @@ function bootstrap() {
     initTheme();
     window.__rubyHaro__ = {
         version: 1, openSettings: openHaroSettings,
-        writing: Object.freeze({ version: 1, status: writingStatus, analyze: analyzeForWriting }),
+        writing: Object.freeze({ version: 1, protocol: 2, activeOutputs: writingOutputs, status: writingStatus, analyze: analyzeForWriting }),
         status() {
             const view = haroState();
             return { enabled: config.resolveConfig().data.summaryProvider === 'haro',

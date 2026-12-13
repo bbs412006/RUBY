@@ -66,7 +66,7 @@ function selectedText(m) {
 }
 
 // Read the graph as-of this task's last message, independently of the book's highest archived floor.
-export function haroInput(view, inc, { customTags, ignoreLatest, skim, metadataAtStart }) {
+export function haroInput(view, inc, { customTags, ignoreLatest, skim, metadataAtStart, grounded = false }) {
     const c = ctx();
     const chat = c?.chat;
     const initialLength = chat.length;
@@ -80,12 +80,20 @@ export function haroInput(view, inc, { customTags, ignoreLatest, skim, metadataA
         if (resolveConfig().data.summaryProvider !== 'haro' || live.error || live.mode !== mode || live.npc !== npc || live.chatId !== chatId ||
             (allowAppend ? current.chat?.length < initialLength : current.chat?.length !== initialLength) || current.chatMetadata !== metadataAtStart || current.characterId !== c.characterId || current.groupId !== c.groupId)
             throw new Error('哈啰聊天、权限或视角已变化，请重试');
-        const snap = live.api.getAnalysisSnapshot({ chatId, fromIndex: 0, toIndex: to, perspective: mode, npcId: npc, maxChars: 8000 });
+        const snap = live.api.getAnalysisSnapshot({ chatId, fromIndex: 0, toIndex: to, perspective: mode, npcId: npc, maxChars: 8000, ...(grounded ? { writing: true } : {}) });
         if (!snap || snap.version !== 1 || snap.chatId !== chatId || snap.perspective !== mode ||
             snap.fromIndex !== 0 || snap.toIndex !== to || (mode === 'npc' && snap.npcId !== npc) ||
             !Array.isArray(snap.blockedIndices) || typeof snap.text !== 'string' || snap.text.length > 8000)
             throw new Error('哈啰快照不可用，已暂停本次分析');
         if (mode === 'npc' && !snap.text) throw new Error('当前角色没有经核实的可读记忆');
+        if (grounded) {
+            const writer = snap.writer;
+            if (mode !== 'public' || writer?.version !== 2 || !Array.isArray(writer.rows) ||
+                typeof writer.isSameScene !== 'function') throw Error('请更新哈啰到 v1.2.0');
+            if (!writer.rows.length) throw Error('暂无核验过的共同记忆，请先建图或检查知情范围');
+            // No free-form chat, worldbook, raw player input or private analysis in this channel.
+            return { reference: JSON.stringify(writer.rows), body: '', rows: writer.rows, sameScene: writer.isSameScene };
+        }
         const blocked = new Set(snap.blockedIndices);
         const lines = [];
         for (let i = from; mode !== 'npc' && i <= to; i++) {
@@ -107,6 +115,7 @@ export function haroInput(view, inc, { customTags, ignoreLatest, skim, metadataA
         ...data,
         // A new player message may be appended between analysis and story generation.
         check(allowAppend = false) {
+            if (grounded && !data.sameScene()) throw Error('场景或在场人物已变化');
             const latest = read(allowAppend);
             if (latest.body !== data.body || latest.reference !== data.reference) {
                 throw new Error('分析期间聊天或图谱已变化，结果已丢弃');

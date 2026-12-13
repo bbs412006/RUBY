@@ -169,6 +169,11 @@ globalThis.__haroMemory__ = {
     getAnalysisSnapshot: req => ({ ...req, version: 1, text: req.perspective === 'npc' ? '甲的转述' : '共同证据', blockedIndices: [] }),
 };
 fakeAiResult = '公开结果';
+chatMetadata.world_info = '当前聊天';
+const output = { key: ['沛霖内心'], world: '当前聊天', content: '她很紧张' };
+assert.deepEqual(engine.writingOutputs([output, { ...output, disable: true },
+    { ...output, world: '角色书' }, { ...output, key: ['设定'] }]),
+    [{ key: '沛霖内心', text: '她很紧张' }]);
 const beforeReview = JSON.stringify(chatMetadata);
 const beforeReviewBooks = JSON.stringify(BOOKS);
 await engine.reviewHaroNow();
@@ -178,12 +183,31 @@ assert.equal(JSON.stringify(BOOKS), beforeReviewBooks);
 fakeAiResult = JSON.stringify({ character: '可以犹豫', threads: '车票', extra: '不可泄漏' });
 configMod.saveUi({ pureManualRun: true });
 const beforeAuto = aiCalls;
+await assert.rejects(engine.analyzeForWriting({ protocol: 2 }), /更新哈啰/);
 await assert.rejects(engine.analyzeForWriting({ automatic: true }), /仅允许手动/);
 assert.equal(aiCalls, beforeAuto);
 const writing = await engine.analyzeForWriting();
-configMod.saveUi({ pureManualRun: false });
 assert.match(lastPrompt, /三红写作分析员/);
 assert.doesNotMatch(lastPrompt, /心声|建图|秘密|ta_source|公开结果/);
+configMod.saveUi({ pureManualRun: false });
+const originalSnapshot = globalThis.__haroMemory__.getAnalysisSnapshot;
+let sameScene = true;
+let publicText = '共同目击的车票';
+globalThis.__haroMemory__.getAnalysisSnapshot = req => ({
+    ...originalSnapshot(req),
+    writer: { version: 2, rows: [{ id: 'E1', floor: 1, kind: 'fact', text: publicText }], isSameScene: () => sameScene },
+});
+fakeAiResult = JSON.stringify({ character: { text: '他可以看看口袋', evidence: ['E1'], confidence: .8 } });
+const guarded = await engine.analyzeForWriting({ protocol: 2 });
+assert.match(lastPrompt, /共同目击的车票/);
+assert.doesNotMatch(JSON.parse(lastPrompt).at(-1).content, /共同证据|开场|第一段|秘密|心声|公开结果/);
+assert.ok(guarded.isCurrent());
+sameScene = false;
+assert.ok(!guarded.isCurrent());
+sameScene = true;
+publicText = '更正车票事实';
+assert.ok(!guarded.isCurrent());
+globalThis.__haroMemory__.getAnalysisSnapshot = originalSnapshot;
 assert.deepEqual(writing.notes, { character: '可以犹豫', threads: '车票' });
 assert.equal(writing.chatId, 'test-chat');
 assert.equal(writing.through, 1);
