@@ -580,13 +580,20 @@ test('terminal XP applies to all participants by encounter floors, once after re
     assert.deepEqual(JSON.parse(JSON.stringify(h.runtime.snapshot().levels)), { user: 27, A: 55, B: 13 });
 });
 
-test('generation preparation failure explicitly stops generation and retries the same round', async () => {
+// f6f5357: persistence must report the error without aborting the host generation.
+test('generation preparation failure permits generation and persists the same round on retry', async () => {
     const h = host({ chat: [{ mes: scene() }] }); h.runtime.init(); await h.runtime.tick();
     h.c.chat[0].mes += action; h.fail(KEY + '当局');
     await assert.rejects(h.events.emit('GENERATION_AFTER_COMMANDS', 'normal', {}, false), /write failed/);
-    assert.equal(h.stopCalls, 1); assert.equal(h.runtime.snapshot().state.round, 1);
+    assert.equal(h.stopCalls, 0);
+    assert.equal(h.runtime.snapshot().state.round, 1);
+    const count = () => h.writes.filter(entry => entry.key === KEY + '当局').length;
+    const failedAt = count();
     await h.events.emit('GENERATION_AFTER_COMMANDS', 'normal', {}, false);
-    assert.equal(h.runtime.snapshot().state.round, 1); h.runtime.dispose();
+    assert.equal(h.stopCalls, 0);
+    assert.equal(count(), failedAt + 1);
+    assert.equal(h.runtime.snapshot().state.round, 1);
+    h.runtime.dispose();
 });
 
 test('stopped or aborted generation cannot consume terminal entries or settle partial text', async () => {
