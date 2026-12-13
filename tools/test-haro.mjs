@@ -1,4 +1,4 @@
-import { parseWritingNotes, parseGroundedNotes } from '../src/writing.js';
+import { parseWritingNotes, groundedMaterial, parseGroundedNotes } from '../src/writing.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { storyBody } from '../src/haro.js';
@@ -28,11 +28,12 @@ test('only structured plain-text analysis enters the writing reference', () => {
 test('structured writing accepts verified sources, filters guesses and preserves useful sections', () => {
     const rows = [{ id: 'E1', kind: 'fact', text: '沈星收好了车票', floor: 3 },
         { id: 'E2', kind: 'promise', text: '六点见', floor: 5 }];
-    const good = { text: '可看看钟面', confidence: .75, evidence: ['E1', 'E2'] };
+    const good = { text: '临近六点，可再看看车票。', confidence: .75, evidence: ['E1', 'E2'] };
     const parse = input => parseGroundedNotes(JSON.stringify(input), rows);
+    const thread = { ...good, text: '或许可借车票提醒六点碰面。' };
     const result = parse({ character: good, relationship: { ...good, confidence: .4 },
-        threads: good, plot: { ...good, evidence: ['E999'] } });
-    assert.deepEqual(result.notes, { character: good.text, threads: good.text });
+        threads: thread, plot: { ...good, evidence: ['E999'] } });
+    assert.deepEqual(result.notes, { character: good.text, threads: thread.text });
     assert.deepEqual([...result.rejected].sort(), ['plot', 'relationship']);
     assert.deepEqual(result.support.character.floors, [3,5]);
     assert.ok(Object.isFrozen(result.support.character.evidence));
@@ -42,4 +43,42 @@ test('structured writing accepts verified sources, filters guesses and preserves
         assert.throws(() => parse({ character: bad && typeof bad === 'object' && Object.keys(bad).length ? { ...good, ...bad } : bad }));
     }
     assert.throws(() => parse({ threads: { ...good, evidence: ['E1'] } }));
+});
+
+test('a valid citation cannot authorize unrelated details, private knowledge or a punctuated copy', () => {
+    const rows = [
+        {id:'E1', floor:648, kind:'fact', text:'陆离把包着蓝皮账册的油纸袋递给顾澄，顾澄把它抱在胸前。'},
+        {id:'E2', floor:636, kind:'fact', text:'陆离守在码头，连续三次看向挂钟。'},
+        {id:'E3', floor:620, kind:'fact', text:'顾澄收到了编号为1872的票据。'},
+    ];
+    const note = (text, ...evidence) => ({text, evidence, confidence:.94});
+    const parse = input => parseGroundedNotes(JSON.stringify(input), rows);
+    const quote = '若还没有靠岸，陆离或许会再次看向挂钟。';
+    const current = '顾澄可以下意识地抱紧油纸袋。';
+    const ok = parse({character:note(current, 'E1'), plot:note(quote, 'E2'), relationship:note(current,'E1')});
+    assert.deepEqual(ok.rejected, ['relationship']);
+    assert.deepEqual(ok.notes, {character:current, plot:quote});
+    assert.equal(ok.support.character.sources[0], '#649 ' + rows[0].text);
+    for (const invalid of [
+        note('如果顾澄想起了月桂872，可以露出会意的笑。','E2'),
+        note('若陆离想起月桂，或许可以再看看挂钟。','E2'),
+        note('顾澄不妨再看看票据８\u200b７ ２。','E3'),
+        note('顾澄不妨再看看票据872。','E3'),
+        note('顾澄可以再确认油纸袋上的1872。','E1'),
+        note('可以翻找那把银钥匙。','E1'),
+        note('陆离守在码头 连续三次看向挂钟！','E2'),
+        note(quote,'E2','E3'),
+    ]) assert.throws(() => parse({character:invalid}), /没有建议/);
+    assert.deepEqual(parse({character:note('顾澄可以再看看票据1872。','E3')}).notes,
+        {character:'顾澄可以再看看票据1872。'});
+    const outer = { character:{text:current}, evidence:['E1'], confidence:.8 };
+    assert.equal(parse(outer).notes.character, current);
+    assert.throws(() => parse({...outer, relationship:{text:quote}}));
+    assert.throws(() => parse({...outer, confidence:.1}));
+    assert.throws(() => parse({...outer, evidence:['E2']}));
+    assert.throws(() => parse({...outer, character:{text:current + '编号274'}}));
+    const material = groundedMaterial(rows);
+    assert.ok(material.indexOf('E3 (fact)') < material.indexOf('E1 (fact)'));
+    assert.equal(rows[0].id, 'E1');
+    assert.doesNotMatch(material, /月桂|648/);
 });

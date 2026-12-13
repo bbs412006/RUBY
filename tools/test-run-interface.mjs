@@ -197,7 +197,7 @@ globalThis.__haroMemory__.getAnalysisSnapshot = req => ({
     ...originalSnapshot(req),
     writer: { version: 2, rows: [{ id: 'E1', floor: 1, kind: 'fact', text: publicText }], isSameScene: () => sameScene },
 });
-fakeAiResult = JSON.stringify({ character: { text: '他可以看看口袋', evidence: ['E1'], confidence: .8 } });
+fakeAiResult = JSON.stringify({ character: { text: '他可以看看车票放在哪个口袋。', evidence: ['E1'], confidence: .8 } });
 const guarded = await engine.analyzeForWriting({ protocol: 2 });
 assert.match(lastPrompt, /共同目击的车票/);
 assert.doesNotMatch(JSON.parse(lastPrompt).at(-1).content, /共同证据|开场|第一段|秘密|心声|公开结果/);
