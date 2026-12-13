@@ -31,7 +31,7 @@ const CARD_CONFIG = {
     activePresetId: 'p1',
 };
 const chat = [{ is_user: true, mes: '开场' }, { is_user: false, mes: '正文1' }];
-const chatMetadata = {};
+const chatMetadata = {}, extensionSettings = {};
 
 // 假 AI 接缝：generateRaw（主通道）
 let fakeAiResult = '对user:\n  关系趋势: 更近了';
@@ -102,7 +102,7 @@ const fakeCtx = () => ({
         }
         return result;
     },
-    extensionSettings: {},
+    extensionSettings,
     saveSettings: async () => { },
     substituteParams: (s) => String(s),
 });
@@ -175,6 +175,27 @@ await engine.reviewHaroNow();
 assert.match(reviewText(), /公开结果/);
 assert.equal(JSON.stringify(chatMetadata), beforeReview);
 assert.equal(JSON.stringify(BOOKS), beforeReviewBooks);
+fakeAiResult = JSON.stringify({ character: '可以犹豫', threads: '车票', extra: '不可泄漏' });
+configMod.saveUi({ pureManualRun: true });
+const beforeAuto = aiCalls;
+await assert.rejects(engine.analyzeForWriting({ automatic: true }), /仅允许手动/);
+assert.equal(aiCalls, beforeAuto);
+const writing = await engine.analyzeForWriting();
+configMod.saveUi({ pureManualRun: false });
+assert.match(lastPrompt, /三红写作分析员/);
+assert.doesNotMatch(lastPrompt, /心声|建图|秘密|ta_source|公开结果/);
+assert.deepEqual(writing.notes, { character: '可以犹豫', threads: '车票' });
+assert.equal(writing.chatId, 'test-chat');
+assert.equal(writing.through, 1);
+assert.ok(writing.isCurrent());
+chat.push({ is_user: true, mes: '新行动' });
+assert.ok(writing.isCurrent());
+chat.pop();
+assert.equal(JSON.stringify(chatMetadata), beforeReview);
+assert.equal(JSON.stringify(BOOKS), beforeReviewBooks);
+assert.match(reviewText(), /公开结果/);
+assert.doesNotMatch(reviewText(), /车票/);
+fakeAiResult = '公开结果';
 assert.equal(configMod.resolveConfig().data.summaryProvider, 'haro');
 assert.ok((await engine.forceRun('task', '1')).ok);
 for (const s of ['共同证据','第一段','第二段','开场']) assert.ok(lastPrompt.includes(s), s);
@@ -184,6 +205,9 @@ const before = aiCalls;
 assert.equal((await engine.forceRun('task', '1')).ok, false);
 assert.equal(aiCalls, before);
 access = 'npc';
+assert.ok(!writing.isCurrent());
+await assert.rejects(engine.analyzeForWriting(), /公开/);
+assert.equal(aiCalls, before);
 fakeAiResult = '私密意见';
 const booksBefore = JSON.stringify(BOOKS);
 assert.ok((await engine.forceRun('task', '1')).ok);
@@ -197,6 +221,7 @@ assert.equal(reviewText(), '');
 onModel = () => { chat[1].mes = '已经换页'; };
 assert.equal((await engine.forceRun('task','1')).ok, false);
 assert.equal(JSON.stringify(BOOKS), booksBefore);
+assert.ok(!writing.isCurrent());
 delete globalThis.__haroMemory__;
 const beforeMissing = aiCalls;
 assert.equal((await engine.forceRun('task','1')).ok, false);

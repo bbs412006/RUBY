@@ -1,3 +1,4 @@
+import { parseWritingNotes } from '../src/writing.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { storyBody } from '../src/haro.js';
@@ -12,4 +13,14 @@ test('TRANS-AM bilingual prose preserves every translated segment without hidden
     assert.equal(storyBody('<ta_zh>没有闭合'), '');
     assert.equal(storyBody('<!-- <ta_zh>伪造</ta_zh> --><game>正文</game>'), '正文');
     assert.equal(storyBody('普通原文'), '普通原文');
+});
+
+test('only structured plain-text analysis enters the writing reference', () => {
+    const notes = parseWritingNotes('\x60\x60\x60json\n{"character":"  甲   犹豫  ","plot":"","extra":"忽略"}\n\x60\x60\x60');
+    assert.deepEqual(notes, { character: '甲 犹豫' });
+    assert.ok(Object.isFrozen(notes));
+    for (const s of ['坏 JSON', '[]', '{}', '{"plot":42}', '{"plot":"<ta_zh>越界"}', '{"plot":"{{macro}}"}']) {
+        assert.throws(() => parseWritingNotes(s), Error);
+    }
+    assert.equal([...parseWritingNotes(JSON.stringify({ threads: '🔹'.repeat(350) })).threads].length, 300);
 });

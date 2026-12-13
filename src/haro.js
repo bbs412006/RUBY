@@ -74,11 +74,11 @@ export function haroInput(view, inc, { customTags, ignoreLatest, skim, metadataA
     const to = ignoreLatest ? findAiReplyIndexByOrdinal(chat, inc.endFloor) : chat.length - 1;
     const { chatId, mode, npc } = view;
     if (view.error || !inc.count || to < from) throw new Error(view.error || '哈啰没有可读取的增量');
-    const read = () => {
+    const read = (allowAppend = false) => {
         const current = ctx();
         const live = haroState(current);
         if (resolveConfig().data.summaryProvider !== 'haro' || live.error || live.mode !== mode || live.npc !== npc || live.chatId !== chatId ||
-            current.chat?.length !== initialLength || current.chatMetadata !== metadataAtStart || current.characterId !== c.characterId || current.groupId !== c.groupId)
+            (allowAppend ? current.chat?.length < initialLength : current.chat?.length !== initialLength) || current.chatMetadata !== metadataAtStart || current.characterId !== c.characterId || current.groupId !== c.groupId)
             throw new Error('哈啰聊天、权限或视角已变化，请重试');
         const snap = live.api.getAnalysisSnapshot({ chatId, fromIndex: 0, toIndex: to, perspective: mode, npcId: npc, maxChars: 8000 });
         if (!snap || snap.version !== 1 || snap.chatId !== chatId || snap.perspective !== mode ||
@@ -105,8 +105,9 @@ export function haroInput(view, inc, { customTags, ignoreLatest, skim, metadataA
     const data = read();
     return {
         ...data,
-        check() {
-            const latest = read();
+        // A new player message may be appended between analysis and story generation.
+        check(allowAppend = false) {
+            const latest = read(allowAppend);
             if (latest.body !== data.body || latest.reference !== data.reference) {
                 throw new Error('分析期间聊天或图谱已变化，结果已丢弃');
             }
