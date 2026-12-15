@@ -3,6 +3,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { storyBody } from '../src/haro.js';
 
+test('public outcomes constrain both current and historical citations', () => {
+    const rows = [
+        { id: 'E1', kind: 'fact', floor: 4, text: '沈星撕碎了海蓝船票。', terms: ['海蓝船票'] },
+        { id: 'E2', kind: 'fact', floor: 2, text: '沈星握着海蓝船票。', terms: ['海蓝船票'] },
+        { id: 'E3', kind: 'fact', floor: 1, text: '沈星还握着竹制手杖。', terms: ['竹制手杖'] },
+    ];
+    const check = (id,text) => parseGroundedNotes(JSON.stringify({character:{text,evidence:[id],confidence:.9}}),rows);
+    assert.throws(() => check('E1','陆离可以举起完好无损的海蓝船票。'), /没有建议/);
+    assert.throws(() => check('E2','沈星可以拿起海蓝船票去检票。'), /没有建议/);
+    assert.match(check('E1','沈星可以握住海蓝船票的碎片。').notes.character,/碎片/);
+    assert.match(check('E3','沈星可以握住竹制手杖。').notes.character,/手杖/);
+});
+
 test('TRANS-AM bilingual prose preserves every translated segment without hidden metadata', () => {
     const raw = '<ta_source>1</ta_source><ta_zh>第一段<ta_inner>私密</ta_inner></ta_zh>' +
         '<ta_source>2</ta_source><ta_zh class="x">第二段</ta_zh><ta_record>摘要</ta_record>' +

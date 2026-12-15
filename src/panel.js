@@ -1,4 +1,4 @@
-import { haroState, reviewText, selectPerspective } from './haro.js';
+import { haroState, reviewText, reviewExpired, selectPerspective } from './haro.js';
 import { ctx, log, h } from './env.js';
 import * as config from './config.js';
 import * as scheduler from './scheduler.js';
@@ -2455,6 +2455,7 @@ function renderSummaryProviders(data) {
                     ${view.mode === 'npc' ? '<button class="btn blue" id="ra_haro_bind">重新绑定当前角色</button>' : ''}
                     <button class="btn green" id="ra_haro_now" ${view.error ? 'disabled' : ''}>立即分析</button>
                     <div style="font-size:12px;margin-top:6px">使用 RUBY 当前 API，无需配置任务。读取最近 20 楼以内的可见素材与记忆，结果仅临时显示。</div>
+                    ${reviewExpired() ? '<p role="status">聊天已编辑、删除或切换分支，旧分析已失效。请重新分析。</p>' : ''}
                     ${review ? '<details open><summary>本次会话的分析结果</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto">' + h(review) + '</pre></details>' : ''}`;
             }
         }

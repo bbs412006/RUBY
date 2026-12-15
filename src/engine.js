@@ -2,7 +2,7 @@ import { ctx, log, warn } from './env.js';
 import { isAgentMode } from './agent-mode.js';
 import * as config from './config.js';
 import * as scheduler from './scheduler.js';
-import { haroState, haroInput, keepReview } from './haro.js';
+import { haroState, haroInput, keepReview, invalidateReviews } from './haro.js';
 import { writingPrompt, parseWritingNotes, groundedPrompt, groundedMaterial, parseGroundedNotes } from './writing.js';
 import * as reader from './reader.js';
 import * as worldbook from './worldbook.js';
@@ -140,10 +140,13 @@ export function initEngine() {
     c.eventSource.on(c.eventTypes.CHARACTER_MESSAGE_RENDERED, onReplyReady);
     c.eventSource.on(c.eventTypes.MESSAGE_SENT, () => emitState());
     c.eventSource.on(c.eventTypes.MESSAGE_UPDATED, (messageId) => {
+        invalidateReviews(ctx(), Number(messageId));
         emitState();
         syncFormatMark(Number(messageId));
     });
+    if (c.eventTypes.MESSAGE_EDITED) c.eventSource.on(c.eventTypes.MESSAGE_EDITED, id => invalidateReviews(ctx(), Number(id)));
     c.eventSource.on(c.eventTypes.MESSAGE_SWIPED, (mesId) => {
+        invalidateReviews(ctx(), Number(mesId));
         emitState();
         syncFormatMark(Number(mesId));
     });
@@ -152,6 +155,10 @@ export function initEngine() {
         if (!current) return;
         handleMessagesDeleted(current);
         emitState();
+    });
+    window.addEventListener?.('haro:floors-deleted', ({ detail }) => {
+        const current = ctx();
+        if (detail?.chatId && detail.chatId === current?.getCurrentChatId?.()) invalidateReviews(current);
     });
 
     reinit();
@@ -371,6 +378,8 @@ function handleMessagesDeleted(cc) {
     const aiCount = reader.countAiReplies(cc.chat);
     const snapshot = state.aiSnapshot;
     const present = new Set(cc.chat.filter((m) => m && typeof m === 'object'));
+    // Removing the temporary tool response does not change an older review.
+    invalidateReviews(cc, cc.chat.length);
     const deletedOrdinals = [];
     snapshot.forEach((m, i) => {
         if (!present.has(m)) deletedOrdinals.push(i + 1);
@@ -1085,7 +1094,9 @@ export function writingStatus() {
     if (config.resolveConfig().data.summaryProvider !== 'haro') error = '请在 RUBY 总结接口中启用哈啰';
     else if (isAgentMode()) error = '写卡模式下暂停三红写作分析';
     else if (view.privateView) error = '仅公开剧情可用于写作，请在 RUBY 切回公开视角';
-    return { chatId: view.chatId, error, running: state.running, manualOnly: !!ui.pureManualRun,
+    const waitingForGraph = !!view.status?.busy && !!view.status.enabled && view.status.analysisAccess !== 'off' &&
+        view.status.chatId === view.chatId && !view.privateView && error === view.error;
+    return { chatId: view.chatId, error, waitingForGraph, running: state.running, manualOnly: !!ui.pureManualRun,
         ignoreLatest: !!ui.ignoreLatestFloor };
 }
 
@@ -1153,9 +1164,9 @@ async function runReview(writing, grounded = false) {
                 } catch { return false; }
             };
             if (!isCurrent()) throw Error('分析来源或角色已变化');
-            return Object.freeze({ chatId: view.chatId, through: inc.endFloor, ...result, isCurrent });
+            return Object.freeze({ chatId: view.chatId, through: inc.endFloor, throughFloor: memory.through, ...result, isCurrent });
         }
-        keepReview(view, '快速分析', reply.trim());
+        keepReview(view, '快速分析', reply.trim(), memory.through);
     } finally {
         state.running = false;
         emitState();
@@ -1512,7 +1523,7 @@ export async function runPipeline(taskBatch) {
                 }
 
                 if (privateView) {
-                    keepReview(haro, taskDisplayName, reply.trim());
+                    keepReview(haro, taskDisplayName, reply.trim(), memory?.through);
                     notify('info', '私密结果可在「总结接口 → 哈啰」查看，不写入世界书');
                     reader.saveBookmark(bmKey, inc.endFloor);
                     completedCount++;

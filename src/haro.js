@@ -1,9 +1,10 @@
 import { ctx } from './env.js';
 import { resolveConfig } from './config.js';
-import { cleanText, extractContent, findAiReplyIndexByOrdinal, isReadableMsg } from './reader.js';
+import { cleanText, extractContent, findAiReplyIndexByOrdinal, isAiReplyMsg, isReadableMsg } from './reader.js';
 
 // Keep private replies out of chat metadata, worldbooks, and the task-output pool.
 const reviews = new WeakMap();
+const revisions = new WeakMap();
 const labels = { public: '剧情正文＋共同记忆', npc: '角色认知', director: '全知导演' };
 
 export function haroState(c = ctx()) {
@@ -35,17 +36,47 @@ export function selectPerspective(mode) {
 export function reviewText(c = ctx()) {
     const view = haroState(c);
     const last = reviews.get(c?.chatMetadata);
-    if (view.error || !last || last.chatId !== view.chatId ||
+    if (view.error || !last || last.expired || last.chatId !== view.chatId ||
         last.mode !== view.mode || last.npc !== view.npc) return '';
+    // A silent deletion can precede Haro's reconciliation notification.
+    // Re-check the branch before displaying a cached review in the panel.
+    if (!sameReviewSource(c, last)) {
+        reviews.set(c.chatMetadata, { expired: true });
+        return '';
+    }
     return last.items.join('\n\n');
 }
 
-export function keepReview(view, name, text) {
+function sameReviewSource(c, record) {
+    const m = c.chat?.[record.through];
+    return !!m && m === record.message && (m.swipe_id ?? 0) === record.swipe && selectedText(m) === record.text;
+}
+
+export function reviewExpired(c = ctx()) {
+    return reviews.get(c?.chatMetadata)?.expired === true;
+}
+
+// Reviews live outside chat metadata. Editing or replacing a branch also
+// invalidates in-flight results, even if a swipe keeps identical prose.
+export function invalidateReviews(c = ctx(), changedIndex = 0) {
+    const meta = c?.chatMetadata;
+    if (!meta) return;
+    revisions.set(meta, (revisions.get(meta) || 0) + 1);
+    const last = reviews.get(meta);
+    if (!last || last.expired || (changedIndex > last.through && sameReviewSource(c, last))) return;
+    reviews.set(meta, { expired: true });
+    window.dispatchEvent(new CustomEvent('ruby:haro-review'));
+}
+
+export function keepReview(view, name, text, through) {
     const meta = ctx().chatMetadata;
     const previous = reviewText() ? reviews.get(meta).items : [];
     const { chatId, mode, npc } = view;
-    const items = [('<' + name + '> ' + view.label + (npc ? ' · ' + npc : '') + '\n' + text).slice(0, 30000), ...previous].slice(0, 8);
-    reviews.set(meta, { chatId, mode, npc, items });
+    const range = Number.isInteger(through) ? ' · 读至 #' + through : '';
+    const items = [('<' + name + '> ' + view.label + (npc ? ' · ' + npc : '') + range + '\n' + text).slice(0, 30000), ...previous].slice(0, 8);
+    const message = ctx().chat[through];
+    reviews.set(meta, { chatId, mode, npc, items, through, message,
+        swipe: message?.swipe_id ?? 0, text: message && selectedText(message) });
     window.dispatchEvent(new CustomEvent('ruby:haro-review'));
 }
 
@@ -70,15 +101,22 @@ export function haroInput(view, inc, { customTags, ignoreLatest, skim, metadataA
     const c = ctx();
     const chat = c?.chat;
     const initialLength = chat.length;
+    const revision = revisions.get(metadataAtStart);
+    const initialCharacter = c.characterId, initialGroup = c.groupId;
     const from = inc.startFloor > 1 ? findAiReplyIndexByOrdinal(chat, inc.startFloor - 1) + 1 : 0;
-    const to = ignoreLatest ? findAiReplyIndexByOrdinal(chat, inc.endFloor) : chat.length - 1;
+    const lastReply = findAiReplyIndexByOrdinal(chat, inc.endFloor);
+    const to = ignoreLatest ? lastReply : chat.length - 1;
+    const initialSwipe = chat[lastReply]?.swipe_id ?? 0;
     const { chatId, mode, npc } = view;
     if (view.error || !inc.count || to < from) throw new Error(view.error || '哈啰没有可读取的增量');
     const read = (allowAppend = false) => {
         const current = ctx();
         const live = haroState(current);
         if (resolveConfig().data.summaryProvider !== 'haro' || live.error || live.mode !== mode || live.npc !== npc || live.chatId !== chatId ||
-            (allowAppend ? current.chat?.length < initialLength : current.chat?.length !== initialLength) || current.chatMetadata !== metadataAtStart || current.characterId !== c.characterId || current.groupId !== c.groupId)
+            (allowAppend ? current.chat?.length < initialLength : current.chat?.length !== initialLength) ||
+            current.chatMetadata !== metadataAtStart || current.characterId !== initialCharacter || current.groupId !== initialGroup ||
+            (!grounded && revisions.get(metadataAtStart) !== revision) || (current.chat[lastReply]?.swipe_id ?? 0) !== initialSwipe ||
+            (grounded && allowAppend && current.chat.slice(initialLength).some(m => isAiReplyMsg(m) && !m.is_system)))
             throw new Error('哈啰聊天、权限或视角已变化，请重试');
         const snap = live.api.getAnalysisSnapshot({ chatId, fromIndex: 0, toIndex: to, perspective: mode, npcId: npc, maxChars: 8000, ...(grounded ? { writing: true } : {}) });
         if (!snap || snap.version !== 1 || snap.chatId !== chatId || snap.perspective !== mode ||
@@ -90,7 +128,13 @@ export function haroInput(view, inc, { customTags, ignoreLatest, skim, metadataA
             const writer = snap.writer;
             if (mode !== 'public' || writer?.version !== 2 || !Array.isArray(writer.rows) ||
                 typeof writer.isSameScene !== 'function') throw Error('请更新哈啰到 v1.2.0');
-            if (!writer.rows.length) throw Error('暂无核验过的共同记忆，请先建图或检查知情范围');
+            const latest = writer.rows[0];
+            if (!latest || latest.floor !== lastReply || latest.kind === 'promise') {
+                const basis = latest ? '最近共同依据为 #' + latest.floor : '暂无可用共同依据';
+                const error = Error('#' + lastReply + ' 暂无核验过的公开动作。' + basis + '。');
+                error.code = 'HARO_NO_CURRENT_ACTION';
+                throw error;
+            }
             // No free-form chat, worldbook, raw player input or private analysis in this channel.
             return { reference: JSON.stringify(writer.rows), body: '', rows: writer.rows, sameScene: writer.isSameScene };
         }
@@ -113,6 +157,7 @@ export function haroInput(view, inc, { customTags, ignoreLatest, skim, metadataA
     const data = read();
     return {
         ...data,
+        through: lastReply,
         // A new player message may be appended between analysis and story generation.
         check(allowAppend = false) {
             if (grounded && !data.sameScene()) throw Error('场景或在场人物已变化');
